@@ -34,3 +34,5 @@ wrt_core/deconfig/test.config
 .sisyphus/
 AGENTS.md
 .omo/
+
+action_build/

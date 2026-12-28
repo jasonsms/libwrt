@@ -1,0 +1,26 @@
+#!/bin/sh /etc/rc.common
+START=99
+
+boot() {
+    local file=/etc/crontabs/root tmp watchdog='*/15 * * * * /usr/bin/wireguard_watchdog'
+    if grep -q ' /overlay f2fs ' /proc/mounts; then
+        mount -o remount,background_gc=off /overlay || logger -t custom_task 'F2FS remount failed'
+    fi
+    [ -s "$file" ] || [ -x /usr/bin/wireguard_watchdog ] || return 0
+    mkdir -p /etc/crontabs || return 1
+    tmp=$(mktemp /tmp/er1-cron.XXXXXX) || return 1
+    if [ -f "$file" ]; then
+        # Only remove the legacy line from this project, preserving user jobs.
+        awk '$0 != "15 3 * * * sync && echo 3 > /proc/sys/vm/drop_caches"' "$file" > "$tmp" ||
+            { rm -f "$tmp"; return 1; }
+    fi
+    if [ -x /usr/bin/wireguard_watchdog ] &&
+       uci -q show network | grep -q "\.proto='wireguard'$" &&
+       ! grep -q '^[^#].*/usr/bin/wireguard_watchdog' "$tmp"; then
+        echo "$watchdog" >> "$tmp"
+    fi
+    if [ -f "$file" ] || [ -s "$tmp" ]; then
+        cmp -s "$tmp" "$file" || crontab "$tmp"
+    fi
+    rm -f "$tmp"
+}

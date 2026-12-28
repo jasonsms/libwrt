@@ -11,9 +11,5 @@ if [ "$current_value" -lt 65535 ]; then
     sysctl -p
 fi
 
-# 解除dropbear访问限制
-if uci show dropbear | grep -q "DirectInterface"; then
-    uci delete dropbear.main.DirectInterface
-    uci commit dropbear
-    /etc/init.d/dropbear restart
-fi
+
+exit 0

@@ -2,19 +2,10 @@
 
 set -e
 
-# 定位 wrt_core，兼容仓库根目录或上级目录调用。
-if [ -d "wrt_core" ]; then
-    WRT_CORE_PATH="wrt_core"
-elif [ -d "../wrt_core" ]; then
-    WRT_CORE_PATH="../wrt_core"
-else
-    echo "Error: wrt_core directory not found!"
-    exit 1
-fi
-
-BASE_PATH=$(cd "$WRT_CORE_PATH" && pwd)
-
-REPO_ROOT=$(cd "$BASE_PATH/.." && pwd)
+set -o pipefail
+REPO_ROOT=$(cd "$(dirname "$0")" && pwd -P)
+BASE_PATH="$REPO_ROOT/wrt_core"
+cd "$REPO_ROOT"
 
 Dev=$1
 Build_Mod=$2
@@ -180,6 +171,7 @@ if [[ $# -eq 0 ]]; then
     fi
 fi
 
+[[ "$Dev" == jdcloud_ipq60xx_libwrt ]] || { print_supported_devs; exit 1; }
 CONFIG_FILE="$BASE_PATH/deconfig/$Dev.config"
 INI_FILE="$BASE_PATH/compilecfg/$Dev.ini"
 
@@ -308,8 +300,8 @@ print_config_fragment_summary() {
 print_config_preview() {
     print_config_fragment_summary
     echo "Config assembly order:"
-    echo "  1) $CONFIG_FILE"
-    echo "  2) $BASE_PATH/deconfig/compile_base.config"
+    echo "  1) $BASE_PATH/deconfig/compile_base.config"
+    echo "  2) $CONFIG_FILE"
 
     local order=3
     local fragment
@@ -375,18 +367,6 @@ run_container_build() {
         bash wrt_core/build_container.sh "$Dev" "$container_build_mod"
 }
 
-remove_uhttpd_dependency() {
-    local config_path="$BASE_PATH/../$BUILD_DIR/.config"
-    local luci_makefile_path="$BASE_PATH/../$BUILD_DIR/feeds/luci/collections/luci/Makefile"
-
-    if grep -q "CONFIG_PACKAGE_luci-app-quickfile=y" "$config_path"; then
-        if [ -f "$luci_makefile_path" ]; then
-            sed -i '/luci-light/d' "$luci_makefile_path"
-            echo "Removed uhttpd (luci-light) dependency as luci-app-quickfile (nginx) is enabled."
-        fi
-    fi
-}
-
 if [[ $Build_Mod == "container" ]]; then
     run_container_build ""
     exit 0
@@ -396,19 +376,6 @@ if [[ $Build_Mod == "container_debug" ]]; then
     run_container_build "debug"
     exit 0
 fi
-
-apply_config() {
-    local fragment
-
-    \cp -f "$CONFIG_FILE" "$BASE_PATH/../$BUILD_DIR/.config"
-
-    cat "$BASE_PATH/deconfig/compile_base.config" >> "$BASE_PATH/../$BUILD_DIR/.config"
-
-    for fragment in "${EFFECTIVE_CONFIG_FRAGMENTS[@]}"; do
-        cat "$CONFIG_FRAGMENT_DIR/$fragment.config" >> "$BASE_PATH/../$BUILD_DIR/.config"
-    done
-
-}
 
 # 读取设备元信息，确定上游源码和构建目录。
 REPO_URL=$(read_ini_by_key "REPO_URL")
@@ -425,45 +392,41 @@ if [[ $Build_Mod == "config_preview" ]]; then
     exit 0
 fi
 
-if [[ -d action_build ]]; then
-    # GitHub Actions 使用 action_build 作为固定构建目录。
-    BUILD_DIR="action_build"
+if [[ -d "$REPO_ROOT/action_build" ]]; then
+    BUILD_DIR=action_build
 fi
+BUILD_DIR="$REPO_ROOT/$BUILD_DIR"
+"$BASE_PATH/update.sh" "$REPO_URL" "$REPO_BRANCH" "$BUILD_DIR" "$COMMIT_HASH" \
+    "$(join_fragments "${EFFECTIVE_CONFIG_FRAGMENTS[@]}")"
 
-"$BASE_PATH/update.sh" "$REPO_URL" "$REPO_BRANCH" "$BUILD_DIR" "$COMMIT_HASH"
-
-apply_config
 print_config_fragment_summary
-remove_uhttpd_dependency
+cd "$BUILD_DIR"
+inputs=("$BASE_PATH/deconfig/compile_base.config" "$CONFIG_FILE")
+for fragment in "${EFFECTIVE_CONFIG_FRAGMENTS[@]}"; do
+    inputs+=("$CONFIG_FRAGMENT_DIR/$fragment.config")
+done
 
-cd "$BASE_PATH/../$BUILD_DIR"
+# Preserve file boundaries, with a single effective value for each Kconfig symbol.
+awk '
+    /^CONFIG_[^=]+=/ { split($0,kv,"="); last[kv[1]]=NR; key[NR]=kv[1] }
+    /^# CONFIG_.* is not set$/ { last[$2]=NR; key[NR]=$2 }
+    { line[NR]=$0 }
+    END { for (i=1;i<=NR;i++) if (!(i in key) || last[key[i]]==i) print line[i] }
+' "${inputs[@]}" > .config
 make defconfig
-
-if grep -qE "^CONFIG_TARGET_x86_64=y" "$CONFIG_FILE"; then
-    DISTFEEDS_PATH="$BASE_PATH/../$BUILD_DIR/package/emortal/default-settings/files/99-distfeeds.conf"
-    if [ -d "${DISTFEEDS_PATH%/*}" ] && [ -f "$DISTFEEDS_PATH" ]; then
-        sed -i 's/aarch64_cortex-a53/x86_64/g' "$DISTFEEDS_PATH"
-    fi
+for key in USE_APK SIGNED_PACKAGES PACKAGE_apk-openssl PACKAGE_openwrt-keyring \
+    PACKAGE_blkid PACKAGE_mmc-utils PACKAGE_kmod-fs-ext4 PACKAGE_luci-nginx \
+    PACKAGE_xray-core PACKAGE_sing-box PACKAGE_v2ray-geoip PACKAGE_v2ray-geosite; do
+    grep -Fxq "CONFIG_$key=y" .config || { echo "Missing CONFIG_$key after defconfig" >&2; exit 1; }
+done
+if grep -Eq '^CONFIG_PACKAGE_(opkg|uhttpd|kmod-ath11k|wpad-openssl)=y$' .config; then
+    echo "Unexpected package in the ER1 configuration" >&2
+    exit 1
 fi
-
-if [[ $Build_Mod == "debug" ]]; then
+if [[ "$Build_Mod" == debug ]]; then
     exit 0
 fi
 
-TARGET_DIR="$BASE_PATH/../$BUILD_DIR/bin/targets"
-if [[ -d $TARGET_DIR ]]; then
-    find "$TARGET_DIR" -type f \( -name "*.bin" -o -name "*.manifest" -o -name "*efi.img.gz" -o -name "*.itb" -o -name "*.fip" -o -name "*.ubi" -o -name "*rootfs.tar.gz" \) -exec rm -f {} +
-fi
-
-make download -j$(($(nproc) * 2))
-make -j$(($(nproc) + 1)) || make -j1 V=s
-
-FIRMWARE_DIR="$BASE_PATH/../firmware"
-\rm -rf "$FIRMWARE_DIR"
-mkdir -p "$FIRMWARE_DIR"
-find "$TARGET_DIR" -type f \( -name "*.bin" -o -name "*.manifest" -o -name "*efi.img.gz" -o -name "*.itb" -o -name "*.fip" -o -name "*.ubi" -o -name "*rootfs.tar.gz" \) -exec cp -f {} "$FIRMWARE_DIR/" \;
-\rm -f "$BASE_PATH/../firmware/Packages.manifest" 2>/dev/null
-
-if [[ -d action_build ]]; then
-    make clean
-fi
+make download -j"$(($(nproc) * 2))"
+make -j"$(($(nproc) + 1))" || make -j1 V=s
+bash "$BASE_PATH/collect.sh" "$REPO_ROOT/firmware" "$(join_fragments "${EFFECTIVE_CONFIG_FRAGMENTS[@]}")"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# mmc-utils is a direct dependency. This path is only for a manual repair.
+command -v mmc >/dev/null 2>&1 && exit 0
+command -v apk >/dev/null 2>&1 || exit 1
+apk --wait 30 add mmc-utils && command -v mmc >/dev/null 2>&1

@@ -29,6 +29,7 @@ git_retry() {
 
     if [[ ${1:-} == "clone" ]]; then
         clone_target="${@: -1}"
+        [[ -n "$clone_target" && ! -e "$clone_target" && ! -L "$clone_target" ]] || return 1
     fi
 
     while true; do
@@ -47,12 +48,4 @@ git_retry() {
         attempt=$((attempt + 1))
         delay_seconds=$((delay_seconds * 2))
     done
-}
-
-curl_retry() {
-    network_retry curl --retry 3 --retry-delay 2 --retry-all-errors "$@"
-}
-
-wget_retry() {
-    network_retry wget --tries=3 --waitretry=2 "$@"
 }

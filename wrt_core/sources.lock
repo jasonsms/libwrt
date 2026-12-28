@@ -1,0 +1,15 @@
+# type  name  upstream  commit
+feed nss_packages https://github.com/laipeng668/nss-packages.git f9cb6823d1f182990a3bf508af0999ce3f241305
+feed sqm_scripts_nss https://github.com/qosmio/sqm-scripts-nss.git 4b4ed8639229be5e70cf94b73cdf7dbc09e66d5d
+feed packages https://github.com/immortalwrt/packages.git d9d90fbce5d96da98e82d631cdc9601fca70882b
+feed luci https://github.com/immortalwrt/luci.git 5dac2a419ba34bf1c300a7aa54e0afc09489515d
+feed routing https://github.com/openwrt/routing.git 373928afa46e63cbe273d037397b7ba52a47fb23
+feed telephony https://github.com/openwrt/telephony.git c58ec5a6703966dcccb53d0919698c8aba3a9ef5
+extra pwpackages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git d7933a0dec4007e09f1f0db4e902c3088c889ed7
+extra passwall https://github.com/Openwrt-Passwall/openwrt-passwall.git e32f9c4320fb316afb6c32cef9b5882f667a67f1
+extra quickfile https://github.com/sbwml/luci-app-quickfile.git ef2ca5d16ad1156539930d8763c3069f6ac4eb12
+extra emmc https://github.com/adminchenyu/eMMC-Health.git f17cbea85ebcb9071b659ac7bafd2c56a9de7b3c
+extra smartdns https://github.com/ZqinKing/openwrt-smartdns.git be5e96c33deb170be2a8bdfafe930a781ae1de13
+extra smartdnsluci https://github.com/pymumu/luci-app-smartdns.git 3dd0be657962dcc41b05e5ff04a0963e664aba86
+extra vantage https://github.com/anothaDev/luci-theme-vantage.git 4cfab6eb86895179cb8b458782936841a9206afd
+extra oaf https://github.com/destan19/OpenAppFilter.git 282ea051b10a4c0ffc67037d631793b655c50b9d
