@@ -5,178 +5,132 @@ on:
   workflow_dispatch:
     inputs:
       model:
-        required: true
         description: Device Model
+        required: true
         type: choice
         default: jdcloud_ipq60xx_libwrt
         options:
           - jdcloud_ipq60xx_libwrt
       add_fragments:
-        required: false
+        type: string
         description: Add config fragments, comma separated
         default: ""
       remove_fragments:
-        required: false
+        type: string
         description: Remove default config fragments, comma separated
         default: ""
-
-env:
-  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      cold_build:
+        type: boolean
+        description: Skip cache restore
+        default: false
+  workflow_call:
+    inputs:
+      model:
+        required: true
+        type: string
+      add_fragments:
+        type: string
+      remove_fragments:
+        type: string
+      cold_build:
+        type: boolean
+    outputs:
+      artifact:
+        value: ${{ jobs.build.outputs.artifact }}
+      kernel:
+        value: ${{ jobs.build.outputs.kernel }}
 
 permissions:
   contents: read
-  actions: write
 
 jobs:
   build:
-    strategy:
-      matrix:
-        os: [ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      artifact: ${{ steps.meta.outputs.artifact }}
+      kernel: ${{ steps.compile.outputs.kernel }}
+    env:
+      MODEL: ${{ inputs.model }}
+      ADD_CONFIG_FRAGMENTS: ${{ inputs.add_fragments }}
+      REMOVE_CONFIG_FRAGMENTS: ${{ inputs.remove_fragments }}
     steps:
-      - name: Free Disk Space
-        run: |
-          sudo rm -rf /usr/local/lib/android || true
-          sudo rm -rf /usr/share/dotnet || true
-          sudo rm -rf /opt/ghc || true
-          sudo rm -rf /usr/local/.ghcup || true
-          sudo rm -rf /usr/share/swift || true
-          sudo rm -rf "${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}" || true
-          docker system prune -af || true
-          sudo -E apt-get autoremove --purge -y || true
-          sudo -E apt-get clean || true
-          df -hT
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
 
-      - name: Build System Setup
-        run: |
-          sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
-          sudo -E apt -yqq install dos2unix
-          sudo -E apt -yqq install libfuse-dev
-          sudo -E apt -yqq autoremove --purge
-          sudo -E apt -yqq autoclean
-          sudo -E apt -yqq clean
-          sudo -E systemctl daemon-reload
-
-      - name: Checkout
-        uses: actions/checkout@v7.0.0
-
-      - name: Set Build Date and Timezone
+      - name: Check inputs and compute APK cache scope
+        id: meta
         env:
-          RAW_ADD_CONFIG_FRAGMENTS: ${{ inputs.add_fragments }}
-          RAW_REMOVE_CONFIG_FRAGMENTS: ${{ inputs.remove_fragments }}
+          SOURCE_HASH: ${{ hashFiles('build.sh', 'wrt_core/**', '.github/workflows/build_wrt.yml') }}
         run: |
-          sudo -E timedatectl set-timezone "Asia/Shanghai"
-          export BUILD_DATE=$(TZ=UTC-8 date +"%y.%m.%d_%H.%M.%S")
-          echo "BUILD_DATE=$BUILD_DATE" >> $GITHUB_ENV
-          sanitize_cache_key_part() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '_'; }
-          echo "ADD_CONFIG_FRAGMENTS_KEY=$(sanitize_cache_key_part "$RAW_ADD_CONFIG_FRAGMENTS")" >> $GITHUB_ENV
-          echo "REMOVE_CONFIG_FRAGMENTS_KEY=$(sanitize_cache_key_part "$RAW_REMOVE_CONFIG_FRAGMENTS")" >> $GITHUB_ENV
+          ./build.sh "$MODEL" config_preview
+          test -n "$SOURCE_HASH"
+          opts=$(printf '%s\0%s' "$ADD_CONFIG_FRAGMENTS" "$REMOVE_CONFIG_FRAGMENTS" | sha256sum | cut -c1-16)
+          echo "scope=ubuntu-24.04-$MODEL-apk-v1-$SOURCE_HASH-$opts" >> "$GITHUB_OUTPUT"
+          echo "artifact=$(TZ=Asia/Shanghai date +%y.%m.%d_%H.%M.%S)_$MODEL" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare Ubuntu
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache
+          docker system prune -af
+          setup="$RUNNER_TEMP/init_build_environment.sh"
+          curl -fsSL --retry 4 https://build-scripts.immortalwrt.org/init_build_environment.sh -o "$setup"
+          echo "810dc0488043d31dea236c5dafcce3fafce4313f4b1486c7f282f07ba8b1b1bc  $setup" | sha256sum -c -
+          sudo bash "$setup"
+          sudo apt-get -yqq install dos2unix libfuse-dev squashfs-tools unzip
+          sudo apt-get clean
+          df -h /
+          free -h
+          nproc
 
       - name: Pre Clone
-        run: ./wrt_core/pre_clone_action.sh ${{ inputs.model }}
+        run: ./wrt_core/pre_clone_action.sh "$MODEL"
 
-      - name: Cache Dependencies
-        uses: actions/cache/restore@v6.1.0
+      - name: Restore matching toolchain
+        if: ${{ !inputs.cold_build }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ./action_build/.ccache
-            ./action_build/staging_dir
-          key: ${{ matrix.os }}-${{ inputs.model }}-${{ hashFiles('**/repo_flag') }}-${{ env.ADD_CONFIG_FRAGMENTS_KEY }}-${{ env.REMOVE_CONFIG_FRAGMENTS_KEY }}-${{ env.BUILD_DATE }}
+            action_build/.ccache
+            action_build/staging_dir/host
+            action_build/staging_dir/toolchain-*
+          key: ${{ steps.meta.outputs.scope }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ${{ matrix.os }}-${{ inputs.model }}-${{ hashFiles('**/repo_flag') }}-${{ env.ADD_CONFIG_FRAGMENTS_KEY }}-${{ env.REMOVE_CONFIG_FRAGMENTS_KEY }}-
-            ${{ matrix.os }}-${{ inputs.model }}-${{ hashFiles('**/repo_flag') }}-
+            ${{ steps.meta.outputs.scope }}-
 
-      - name: Refresh the cache
+      - name: Build and verify firmware
+        id: compile
         run: |
-          if [ -d "./action_build/staging_dir" ]; then
-            find "./action_build/staging_dir" -type d -name "stamp" -not -path "*target*" | while read -r dir; do
-                find "$dir" -type f -exec touch {} +
-            done
-          fi
+          ./build.sh "$MODEL"
+          bash wrt_core/verify-image.sh
+          echo "kernel=$(sed -n 's/^KVER=//p' "$GITHUB_ENV")" >> "$GITHUB_OUTPUT"
 
-      - name: Machine Information (Pre-build)
+      - name: Diagnostics
+        if: failure()
         run: |
-          echo "=============== Pre-build Snapshot ==============="
-          echo "Time: $(date '+%F %T %Z')"
-          echo "Runner: ${RUNNER_NAME} (${RUNNER_OS}/${RUNNER_ARCH})"
-          echo "Kernel: $(uname -r)"
-          echo "Uptime: $(uptime -p)"
-          echo "=================================================="
-          echo "[CPU]"
-          lscpu | grep -E "Model name|Architecture|CPU\\(s\\)|Thread\\(s\\) per core|Core\\(s\\) per socket|CPU max MHz"
-          echo "=================================================="
-          echo "[Memory]"
-          free -h
-          echo "=================================================="
-          echo "[Disk]"
-          df -hT
-          echo "--------------------------------------------------"
-          df -hi
-          echo "=================================================="
-          echo "[Workspace]"
-          echo "GITHUB_WORKSPACE=${GITHUB_WORKSPACE}"
-          du -sh "${GITHUB_WORKSPACE}" 2>/dev/null || true
-          du -sh ./action_build/.ccache 2>/dev/null || true
-          du -sh ./action_build/staging_dir 2>/dev/null || true
-          du -sh ./firmware 2>/dev/null || true
-          echo "=================================================="
-
-      - name: Build Firmware
-        env:
-          ADD_CONFIG_FRAGMENTS: ${{ inputs.add_fragments }}
-          REMOVE_CONFIG_FRAGMENTS: ${{ inputs.remove_fragments }}
-        run: ./build.sh ${{ inputs.model }}
-
-      - name: Delete Old Cache
-        run: |
-          # 获取缓存列表并删除
-          gh cache list --key ${{ matrix.os }}-${{ inputs.model }}-${{ hashFiles('**/repo_flag') }}- --json key --jq '.[] | .key' | while read -r key; do
-            gh cache delete "$key"
+          df -h /
+          grep -E '^CONFIG_(USE_APK|PACKAGE_(apk-openssl|opkg|.*nss.*|kmod-bonding|kmod-tls|mmc-utils|xray-core|sing-box|.*smartdns|.*passwall))=' action_build/.config || true
+          find action_build/bin action_build/staging_dir/packages -type f \
+            \( -name packages.adb -o -name Packages -o -name 'kmod-bonding*' -o -name 'kmod-qca-nss-ecm*' \) -print || true
+          for f in action_build/tmp/{apk,opkg}_install_list; do
+            if [[ -f "$f" ]]; then tr ' ' '\n' < "$f" | grep -E 'kmod-|kernel|apk|opkg' || true; fi
           done
-          # 输出缓存状态
-          echo "========cache status========"
-          echo "ccache: $(du -sh ./action_build/.ccache | cut -f 1)"
-          echo "staging: $(du -sh ./action_build/staging_dir | cut -f 1)"
 
-      - name: Save Cache
-        if: always()
+      - name: Upload checked files
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.meta.outputs.artifact }}
+          path: firmware/*
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Save toolchain after successful checks
         continue-on-error: true
-        uses: actions/cache/save@v6.1.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ./action_build/.ccache
-            ./action_build/staging_dir
-          key: ${{ matrix.os }}-${{ inputs.model }}-${{ hashFiles('**/repo_flag') }}-${{ env.ADD_CONFIG_FRAGMENTS_KEY }}-${{ env.REMOVE_CONFIG_FRAGMENTS_KEY }}-${{ env.BUILD_DATE }}
-
-      - name: Machine Information (Post-build)
-        run: |
-          echo "=============== Post-build Snapshot ==============="
-          echo "Time: $(date '+%F %T %Z')"
-          echo "Runner: ${RUNNER_NAME} (${RUNNER_OS}/${RUNNER_ARCH})"
-          echo "Kernel: $(uname -r)"
-          echo "Uptime: $(uptime -p)"
-          echo "===================================================="
-          echo "[CPU]"
-          lscpu | grep -E "Model name|Architecture|CPU\\(s\\)|Thread\\(s\\) per core|Core\\(s\\) per socket|CPU max MHz"
-          echo "===================================================="
-          echo "[Memory]"
-          free -h
-          echo "===================================================="
-          echo "[Disk]"
-          df -hT
-          echo "----------------------------------------------------"
-          df -hi
-          echo "===================================================="
-          echo "[Build Outputs]"
-          du -sh ./action_build/.ccache 2>/dev/null || true
-          du -sh ./action_build/staging_dir 2>/dev/null || true
-          du -sh ./firmware 2>/dev/null || true
-          echo "Firmware file count: $(ls -1 ./firmware 2>/dev/null | wc -l)"
-          echo "===================================================="
-
-      - name: Upload Firmware
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: ${{ env.BUILD_DATE }}_${{ inputs.model }}
-          path: ./firmware/*.*
+            action_build/.ccache
+            action_build/staging_dir/host
+            action_build/staging_dir/toolchain-*
+          key: ${{ steps.meta.outputs.scope }}-${{ github.run_id }}-${{ github.run_attempt }}

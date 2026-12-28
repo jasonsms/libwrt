@@ -1,135 +1,70 @@
-# 编译指南
+# 太乙 ER1 · LiBwrt 25.12 · APK
 
-本仓库用于按设备配置自动拉取 OpenWrt / ImmortalWrt / LiBwrt 源码、应用自定义补丁与软件包配置，并输出固件到 `firmware/` 目录。
+只构建 **JDCloud RE-CS-07**（`jdcloud,re-cs-07`，qualcommax/ipq60xx）。默认有线管理地址为 https://192.168.10.1 ，使用 Nginx、uWSGI、Vantage、自签名证书和 LAN 绑定的 Dropbear。保留 NSS、ECM、PPPoE、IPv6、WireGuard、USB 存储和 QuickFile。镜像不带无线驱动。
 
-## 1. 环境准备
+## 下载与升级
 
-推荐使用 Ubuntu LTS 或其他主流 Linux 发行版。OpenWrt 编译对磁盘空间、内存和文件系统大小写敏感性有要求，建议预留充足磁盘空间并在原生 Linux 文件系统中编译。
+在 [Releases](https://github.com/jasonsms/libwrt/releases) 下载同一次发布中的文件。升级前在路由器上执行 `ubus call system board` 确认板型，核对 `sha256sums.txt` 并准备好恢复途径。运行 OpenWrt 的设备使用适配该设备的 `sysupgrade.bin`。不要把 factory、APK 或其他板型镜像当作升级包。
 
-## 2. 安装编译依赖
+**首次从 opkg 迁移到 APK 建议干净升级。** 预先离线备份原固件、网络、防火墙、SSH 密钥、PassWall 节点和规则、SmartDNS 配置及数据盘。fn-knock 在维护页导出 .knock，另行备份 /etc/fn-knock 和 /etc/config/fn-knock。保留配置时先清理之前专用于 p27 的 rc.local 或 fstab 项，避免重复挂载。升级后按需分项恢复，跳过旧 opkg 数据库、24.10 软件源、Overlay 和旧内核模块。
 
-```bash
-sudo apt -y update
-sudo apt -y full-upgrade
-sudo apt install -y dos2unix libfuse-dev
-sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+| 附件 | 用途 |
+| --- | --- |
+| `*.manifest` | 当前镜像的实际软件版本 |
+| `er1-apk-*.tar.gz` | 同批 APK 与签名索引，默认含后装插件和备用模块 |
+| `kmods_*.tar.gz` | 独立的内核模块归档，原目录结构，仅供同批固件使用 |
+| `public-key.pem` | 本批索引的公钥，已随镜像内置 |
+| `er1.config`、`er1-sources.txt`、`*.buildinfo` | 最终配置、实际源码版本和构建信息 |
+
+## 后装 PassWall、SmartDNS 和 fn-knock
+
+默认配置仅将三个应用放入后装仓库。PassWall 面板和 SmartDNS 在同一批源码中构建，保留独立的 SmartDNS 优化。fn-knock 使用[作者发布的 A53 APK](https://github.com/kci-lnk/fn-knock-turborepo/releases/tag/v2.6.5)，构建时校验 SHA-256，原包内容不变。Xray、sing-box 和两份 Geo 数据已经分别由镜像内的 APK 管理。后装时不要再强制覆盖这些文件。
+
+核对发布校验值后，把 `er1-apk-*.tar.gz` 解压到空间充足的目录，例如已确认挂载的数据盘或 USB 存储。进入解压出的 `er1-apk` 目录，以下示例先离线模拟安装。8 GB 机器可使用外接存储。避免在内存不足时直接往 `/tmp` 解包整个仓库。
+
+```sh
+repo="file://$PWD/packages.adb"
+apk --repositories-file /dev/null --repository "$repo" --no-network add --simulate \
+    luci-app-passwall smartdns luci-app-smartdns fn-knock
 ```
 
-容器构建还需要已安装并可正常运行的 Docker。
+确认依赖无误后删除 `--simulate`，也可以仅保留需要的包名。如果系统报告签名或内核依赖不匹配，先核对是否使用了对应发布的附件。不要关闭签名检查。若安装了 SmartDNS，还需结合实际 DNS 转发关系配置监听端口，避免与 dnsmasq 冲突。
 
-## 3. 获取源码
+在线源使用 ImmortalWrt 25.12-SNAPSHOT 的五个 A53 用户态仓库。它们会滚动更新。优先使用发布附件安装插件，内核和 NSS 模块只使用同批文件。避免整机 `apk upgrade`。固件内置本次构建公钥及 25.12 公钥，私钥不在发布物中。
+
+## 8 GB 与 64 GB 共用固件
+
+每次正常启动由 `S15er1-p27` 同步检查。8 GB 原版按整盘容量退出。扩容设备需满足 MMC 类型，整盘 54–64 GiB，p27 为独立的 44–56 GiB ext4 分区，且没有重叠、占用或只读状态。只用于已确认 p27 是数据盘的机器。脚本不分区、不格式化、不迁移原来的 `/overlay`。
+
+脚本先为安全空目录建立只读 tmpfs，再挂载 `/dev/mmcblk0p27`。成功时同一路径在 mountinfo 中可见两层。挂载失败时保护层阻止向小容量 Overlay 写入。已有文件、符号链接、已有外部挂载、设备无法识别或保护层创建失败时，脚本保留现场，此时不能假设目录受保护。应用应根据 `ready` 的退出码决定是否使用该路径。SmartDNS 的基础配置建议保留在系统盘。早于 S15 的任务不能依赖该目录。
+
+```sh
+logread -e er1-p27
+awk '$5=="/mnt/p27"' /proc/self/mountinfo
+/etc/init.d/er1-p27 ready && df -h /mnt/p27
+```
+
+8 GB 机器的 `ready` 返回非零是预期行为。排除故障后可执行 `/etc/init.d/er1-p27 start`，再检查 `ready`。停用前应先解除服务对数据盘的依赖，执行 `/etc/init.d/er1-p27 disable` 后重启。
+
+## 构建
+
+[Build WRT](https://github.com/jasonsms/libwrt/actions/workflows/build_wrt.yml) 用于测试。[Release WRT](https://github.com/jasonsms/libwrt/actions/workflows/release_wrt.yml) 调用同一个构建流程，校验后在独立任务中发布原始产物。`cold_build` 跳过旧缓存恢复。缓存仅包括 .ccache、host 和 toolchain，按源码、配置及片段隔离。构建检查覆盖实际包清单、内核大小、S15、软件源、公钥和关键文件。硬件转发、拨号、DNS、Web 管理及冷启动仍需实机验证。
+
+本地推荐 Ubuntu 24.04，依赖见 [构建工作流](.github/workflows/build_wrt.yml)。使用独立源码目录。构建会重置仓库下的 `libwrt/` 或 `action_build/` 专用检出目录，请勿在其中保存个人改动。
 
 ```bash
 git clone https://github.com/jasonsms/libwrt.git
 cd libwrt
-```
-
-## 4. 编译用法
-
-### 交互式选择
-
-直接运行脚本会列出当前 `wrt_core/compilecfg/*.ini` 与 `wrt_core/deconfig/*.config` 同时存在的设备配置，并提示选择构建模式：
-
-```bash
-./build.sh
-```
-
-### 直接指定设备
-
-```bash
-./build.sh <设备配置名> [debug|container|container_debug|config_preview]
-```
-
-构建模式说明：
-
-| 模式 | 命令示例 | 说明 |
-| --- | --- | --- |
-| 默认 | `./build.sh jdcloud_ipq60xx_libwrt` | 拉取源码、应用配置、下载依赖并完整编译固件。 |
-| `debug` | `./build.sh jdcloud_ipq60xx_libwrt debug` | 执行到 `make defconfig` 后停止，用于检查配置，不产出固件。 |
-| `container` | `./build.sh jdcloud_ipq60xx_libwrt container` | 使用 Docker 容器执行完整构建，减少本机环境差异。 |
-| `container_debug` | `./build.sh jdcloud_ipq60xx_libwrt container_debug` | 在 Docker 容器中执行 debug 流程并进入交互 shell。 |
-| `config_preview` | `./build.sh jdcloud_ipq60xx_libwrt config_preview` | 只预览配置片段组合，不拉取源码、不写构建目录。 |
-
-可通过环境变量临时追加或移除配置片段：
-
-```bash
-ADD_CONFIG_FRAGMENTS=docker_deps ./build.sh jdcloud_ipq60xx_libwrt config_preview
-REMOVE_CONFIG_FRAGMENTS=nss ./build.sh jdcloud_ipq60xx_libwrt config_preview
-```
-
-GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` 输入项，语义与上述环境变量一致。
-
-编译完成后，脚本会从 `<BUILD_DIR>/bin/targets/` 收集固件文件到仓库根目录的 `firmware/`。每次完整构建前会清理旧的目标固件文件，`firmware/Packages.manifest` 会被移除。
-
-## 5. 支持设备
-
-设备配置名来自 `wrt_core/compilecfg/` 和 `wrt_core/deconfig/` 中同名文件。当前支持：
-
-| 厂商 / 平台 | 设备 | 配置名 |
-| --- | --- | --- |
-| 京东云 | 太乙 RE-CS-07 (IPQ6018) - LiBwrt | `jdcloud_ipq60xx_libwrt` |
-
-示例：
-
-```bash
-./build.sh jdcloud_ipq60xx_libwrt
 ./build.sh jdcloud_ipq60xx_libwrt config_preview
+./build.sh jdcloud_ipq60xx_libwrt debug
+./build.sh jdcloud_ipq60xx_libwrt
+bash wrt_core/verify-image.sh
 ```
 
-## 6. 配置来源
+`config_preview` 只展示配置顺序，`debug` 执行到 defconfig。完整编译输出到 `firmware/`。保留原来的 `container` 与 `container_debug` 入口。更新版本时核对 [机型基线](wrt_core/compilecfg/jdcloud_ipq60xx_libwrt.ini)、[源码锁定表](wrt_core/sources.lock)、[代理核心配方](wrt_core/packages) 和相关校验值。
 
-每个设备由两类文件共同定义：
+配置依次为公共配置、机型、片段，重复符号取最后一个值。默认启用 `nss,kmods_zk,after_install`。`nss` 提供平台依赖，`kmods_zk` 构建备用模块，`after_install` 准备三个后装应用。可追加 `proxy` 将 PassWall 面板直接装入镜像，或追加 `docker_deps` 补齐 Docker 运行依赖。Actions 使用 `add_fragments` 和 `remove_fragments`，本地使用同名大写环境变量 `ADD_CONFIG_FRAGMENTS` 和 `REMOVE_CONFIG_FRAGMENTS`，多个名称以逗号分隔。
 
-- `wrt_core/compilecfg/<设备配置名>.ini`：定义源码仓库、分支、构建目录、默认配置片段、可选提交哈希和容器 SDK 镜像。
-- `wrt_core/deconfig/<设备配置名>.config`：定义 OpenWrt 目标平台、设备和软件包配置。
-
-本仓库只保留一套上游：`LiBwrt/openwrt-6.x` 的 `25.12-nss` 分支。`BUILD_TARGET_SDK` 未配置时，容器构建默认使用 `immortalwrt/sdk:openwrt-25.12`。
-
-构建时会按顺序组合配置：
-
-1. 设备专用 `.config`
-2. `compile_base.config`
-3. `wrt_core/deconfig/fragments/<name>.config` 中的有效配置片段
-
-默认片段由 `compilecfg/*.ini` 的 `CONFIG_FRAGMENTS` 指定，当前设备只启用了 `nss`。`fragments/` 下另有 `proxy`（PassWall 相关）与 `docker_deps`（Docker 运行依赖）两个可选片段，需要时用 `ADD_CONFIG_FRAGMENTS` 追加。
-
-`ADD_CONFIG_FRAGMENTS` 会在默认片段后追加，`REMOVE_CONFIG_FRAGMENTS` 会从最终片段中移除对应配置片段。移除只表示“不追加这个 fragment”，不会反向修改设备 `.config` 或 `compile_base.config` 中已经写明的配置。
-
-## 7. 三方插件
-
-三方插件主要通过 feeds 机制加入，其中 small-package 源自：
-
-```text
-https://github.com/kenzok8/small-package.git
+```bash
+ADD_CONFIG_FRAGMENTS=proxy,docker_deps ./build.sh jdcloud_ipq60xx_libwrt config_preview
 ```
-
-相关增删和同步逻辑位于 `wrt_core/update.sh` 编排的 `wrt_core/modules/` 静态阶段。配置片段只选择 Kconfig，不负责 clone 仓库、修改 feeds 或安装 feeds。
-
-## 8. 项目结构说明
-
-- `build.sh`：主编译入口，负责设备选择、模式选择、配置组合、容器构建和固件收集。
-- `firmware/`：完整构建后的固件输出目录，由脚本自动创建和刷新。
-- `wrt_core/build_container.sh`：容器内构建入口。
-- `wrt_core/update.sh`：源码更新、feeds 调整、软件包同步和补丁应用主流程。
-- `wrt_core/pre_clone_action.sh`：GitHub Actions 预克隆辅助脚本。
-- `wrt_core/compilecfg/`：设备构建元信息 `.ini`。
-- `wrt_core/deconfig/`：设备和共享默认配置 `.config`。
-- `wrt_core/deconfig/fragments/`：可组合配置片段。
-- `wrt_core/modules/`：模块化脚本，包括仓库准备、网络重试、feeds/custom_feed、源码修正、LuCI 修正、服务修正、验证、Docker、CUPS 等静态职责模块。
-- `wrt_core/patches/`：补丁、默认设置、Wi-Fi 初始化、NSS 诊断、PBR 规则和其他构建时注入文件。
-
-## 9. OAF（应用过滤）功能使用说明
-
-当前固件默认禁用 OAF（应用过滤）功能，目的是规避 OAF 驱动可能对网络栈产生的影响。需要使用 OAF 的用户，请确认能够接受启用后的潜在影响。
-
-新版本更新后，首次启用 OAF 需要进入命令行模式（SSH 或串口）执行：
-
-```sh
-cd /etc/init.d/
-./appfilter start
-uci set fwx.record.enable=1
-uci commit fwx
-./appfilter start
-```
-
-命令执行完成后，OAF 即完成首次初始化并启动。
