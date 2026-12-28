@@ -110,7 +110,8 @@ fix_netfilter_kmod_clash() {
 }
 
 set_nginx_default_config() {
-    # Keep the native 80 to HTTPS redirect and the local-only TLS management site.
+    # Keep the default redirect and TLS site. Only the ER1 LAN IP gets an HTTP vhost.
+    install -Dm644 "$BASE_PATH/patches/er1-home-http.conf" "$BUILD_DIR/files/etc/nginx/conf.d/er1-home-http.conf"
     local nginx_template="$BUILD_DIR/feeds/packages/net/nginx-util/files/uci.conf.template"
     if [ -f "$nginx_template" ]; then
         if ! grep -q "client_body_in_file_only clean;" "$nginx_template"; then

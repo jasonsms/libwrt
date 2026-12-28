@@ -13,11 +13,13 @@ fi
 unsquashfs -no-progress -no-xattrs -d "$root" "$tmp/root.img" \
     etc/apk etc/rc.d etc/init.d etc/modules.d etc/modules-boot.d \
     etc/config/nginx etc/config/dropbear etc/uci-defaults \
+    etc/nginx/conf.d/er1-home-http.conf etc/nginx/uci.conf.template \
     usr/bin/apk usr/bin/xray usr/bin/sing-box usr/bin/hysteria usr/bin/geoview usr/sbin/blkid sbin/mmc \
     "${smartdns[@]}" \
     usr/libexec/emmc-health-install-mmc usr/share/v2ray usr/share/xray
 
 cmp wrt_core/patches/er1-p27.init "$root/etc/init.d/er1-p27"
+cmp wrt_core/patches/er1-home-http.conf "$root/etc/nginx/conf.d/er1-home-http.conf"
 cmp wrt_core/patches/er1-distfeeds.list "$root/etc/apk/repositories.d/distfeeds.list"
 cmp firmware/public-key.pem "$root/etc/apk/keys/public-key.pem"
 (
@@ -42,6 +44,8 @@ cmp firmware/public-key.pem "$root/etc/apk/keys/public-key.pem"
         [[ -s "$f" ]] || { echo "Missing payload: $f" >&2; exit 1; }
     done
     grep -q 'DirectInterface.*lan' etc/config/dropbear
+    grep -Eq '^[[:space:]]*include[[:space:]]+conf\.d/\*\.conf;' etc/nginx/uci.conf.template
+    grep -q '443 ssl' etc/config/nginx
     grep -q 'return .*https://' etc/config/nginx
     grep -q 'restrict_locally' etc/config/nginx
     if grep -q 'opkg' usr/libexec/emmc-health-install-mmc; then exit 1; fi

@@ -1,6 +1,8 @@
 # 太乙 ER1 · LiBwrt 25.12 · APK
 
-只构建 **JDCloud RE-CS-07**（`jdcloud,re-cs-07`，qualcommax/ipq60xx）。默认有线管理地址为 https://192.168.10.1 ，使用 Nginx、uWSGI、Vantage、自签名证书和 LAN 绑定的 Dropbear。保留 NSS、ECM、PPPoE、IPv6、WireGuard、USB 存储和 QuickFile。镜像不带无线驱动。
+只构建 **JDCloud RE-CS-07**（`jdcloud,re-cs-07`，qualcommax/ipq60xx）。使用 Nginx、uWSGI、Vantage、自签名证书和 LAN 绑定的 Dropbear。保留 NSS、ECM、PPPoE、IPv6、WireGuard、USB 存储和 QuickFile。镜像不带无线驱动。
+
+默认保留 [HTTPS 管理入口](https://192.168.10.1/)。家庭网段 `192.168.10.0/24` 也可直接访问 [HTTP 管理入口](http://192.168.10.1/)，无需跳转到 HTTPS。HTTP 会明文传输密码和会话信息，仅适合可信内网。此例外仅匹配上述 IPv4 地址和网段，不新增 WAN 放行规则。若更改 LAN 地址或网段，请同步调整 `/etc/nginx/conf.d/er1-home-http.conf`，或继续使用 HTTPS。
 
 ## 下载与升级
 
