@@ -1,0 +1,172 @@
+#!/bin/sh /etc/rc.common
+# Run synchronously after S10boot and before S19dnsmasq / SmartDNS.
+START=15
+extra_command "ready" "Check for the writable ext4 p27 data mount"
+
+disk=/sys/block/mmcblk0
+part=$disk/mmcblk0p27
+dev=/dev/mmcblk0p27
+target=/mnt/p27
+gib=2097152  # 512-byte sectors
+
+er1_number() {
+	local n
+	read -r n < "$1" || return 1
+	case "$n" in ''|*[!0-9]*) return 1 ;; esac
+	printf '%s\n' "$n"
+}
+
+er1_expanded() {
+	local tries=0 kind
+	[ "$(board_name)" = "jdcloud,re-cs-07" ] || return 1
+	# The eMMC normally backs root already. Never guess its size or guard an unknown disk.
+	until total=$(er1_number "$disk/size" 2>/dev/null) && kind=$(cat "$disk/device/type" 2>/dev/null); do
+		[ "$1" = boot ] || return 1
+		if [ "$tries" -ge 5 ]; then
+			logger -t er1-p27 "Cannot identify eMMC; no mount or guard installed"
+			return 1
+		fi
+		[ "$tries" -gt 0 ] || logger -t er1-p27 "Waiting for eMMC metadata"
+		sleep 1
+		tries=$((tries+1))
+	done
+	[ "$kind" = MMC ] || return 1
+	[ "$total" -ge $((54*gib)) ] && [ "$total" -le $((64*gib)) ]
+}
+
+er1_device() {
+	[ -b "$dev" ] && [ ! -L "$dev" ] &&
+		[ "$(cat "$part/partition" 2>/dev/null)" = 27 ] && [ -r "$part/dev" ]
+}
+
+# Use kernel device numbers even for mounts made via a UUID or another alias.
+# Only accept a single data mount, optionally stacked directly on our guard.
+er1_state() {
+	local id
+	id=$(cat "$part/dev" 2>/dev/null) || id=
+	awk -v dev="$id" -v dst="$target" '
+		$5 == dst {
+			n++
+			for (i=7; i<=NF && $i!="-"; i++) {}
+			if ($(i+1)=="tmpfs" && $(i+2)=="er1-p27-guard" && $6 ~ /(^|,)ro(,|$)/)
+				guard=$1
+			if (dev!="" && $3==dev && $4=="/" && $(i+1)=="ext4" &&
+			    $6 ~ /(^|,)rw(,|$)/ && $(i+3) ~ /(^|,)rw(,|$)/)
+				parent=$2
+			next
+		}
+		index($5,dst "/")==1 { child=1 }
+		dev!="" && $3==dev { used=1 }
+		END {
+			if (!NR || child) print "conflict"
+			else if (parent && (n==1 || (n==2 && guard && guard==parent))) print "ready"
+			else if (n==1 && guard) print (used ? "in-use" : "guard")
+			else if (!n) print "empty"
+			else print "conflict"
+		}
+	' /proc/self/mountinfo
+}
+
+ready() {
+	local total
+	er1_expanded && er1_device && [ ! -L /mnt ] && [ ! -L "$target" ] &&
+		[ "$(er1_state)" = ready ] && er1_layout_ok
+}
+
+er1_guard() {
+	local contents
+	[ ! -L /mnt ] && [ ! -L "$target" ] || return 1
+	case "$(er1_state)" in
+		guard|in-use) return 0 ;;
+		empty) ;;
+		*) return 1 ;;
+	esac
+	mkdir -p "$target" || return 1
+	contents=$(ls -A "$target") || return 1
+	[ -z "$contents" ] || return 1
+	# A read-only filesystem also blocks writes by root if ext4 fails or goes away.
+	mount -t tmpfs -o ro,nosuid,nodev,noexec,size=4k,mode=0555 er1-p27-guard "$target" || return 1
+	case "$(er1_state)" in guard|in-use) return 0 ;; esac
+	return 1
+}
+
+er1_layout_ok() {
+	local size first other pos len
+	size=$(er1_number "$part/size") || return 1
+	[ "$size" -ge $((44*gib)) ] && [ "$size" -le $((56*gib)) ] || return 1
+	first=$(er1_number "$part/start") || return 1
+	[ "$first" -gt 0 ] && [ $((first+size)) -le "$total" ] || return 1
+	[ "$(cat "$part/ro")" = 0 ] && [ "$(cat "$disk/ro")" = 0 ] || return 1
+	[ -r "$part/uevent" ] || return 1
+	grep -Eq '^PARTNAME=(0:HLOS|rootfs|rootfs_data|kernel|boot|bootloader)$' "$part/uevent" && return 1
+	for other in "$disk"/mmcblk0p*; do
+		[ "$other" = "$part" ] && continue
+		pos=$(er1_number "$other/start") || return 1
+		len=$(er1_number "$other/size") || return 1
+		[ $((pos+len)) -le "$first" ] || [ "$pos" -ge $((first+size)) ] || return 1
+	done
+	for other in "$part"/holders/*; do
+		[ ! -e "$other" ] || return 1
+	done
+	return 0
+}
+
+er1_ext4() {
+	grep -qw ext4 /proc/filesystems
+}
+
+er1_mount_data() {
+	local fs waited=0 missing
+	if ready; then
+		logger -t er1-p27 "Already mounted: $dev on $target (ext4 rw)"
+		return 0
+	fi
+	if ! er1_guard; then
+		logger -p daemon.err -t er1-p27 "Cannot protect $target (path conflict or guard failed); do not use"
+		return 1
+	fi
+	if ! er1_ext4; then
+		logger -t er1-p27 "ext4 not registered yet; trying modprobe"
+		timeout -k 1 3 modprobe ext4 2>/dev/null
+	fi
+	until er1_device && er1_ext4; do
+		if [ "$waited" -ge 5 ]; then
+			missing=
+			er1_device || missing=" $dev"
+			er1_ext4 || missing="$missing ext4"
+			logger -t er1-p27 "Not ready after 5s:$missing; guard active"
+			return 1
+		fi
+		sleep 1
+		waited=$((waited+1))
+	done
+	logger -t er1-p27 "eMMC p27 and ext4 ready (waited $waited s)"
+	if ! er1_layout_ok || [ "$(er1_state)" != guard ]; then
+		logger -t er1-p27 "Unsafe layout, read-only or busy partition; skipping $dev"
+		return 1
+	fi
+	fs=$(timeout -k 2 5 /usr/sbin/blkid -p -s TYPE -o value "$dev" 2>/dev/null) || fs=
+	if [ "$fs" != ext4 ]; then
+		logger -t er1-p27 "No unambiguous ext4 signature on $dev; guard active"
+		return 1
+	fi
+	if [ "$(er1_state)" = guard ] &&
+	   timeout -k 2 15 mount -t ext4 -o rw,noatime,nodev,nosuid "$dev" "$target" && ready; then
+		logger -t er1-p27 "Mounted $dev on $target (ext4 rw)"
+		return 0
+	fi
+	logger -p daemon.err -t er1-p27 "Mount or rw verification failed for $dev; do not use $target"
+	return 1
+}
+
+start() {
+	local total
+	# Stock units return before any p27 access, lock, driver load or mount.
+	er1_expanded boot || return 0
+	(
+		flock -n 9 || { logger -t er1-p27 "Lock busy or unavailable"; exit 1; }
+		er1_mount_data
+	) 9>/var/run/er1-p27.lock
+	# Optional data storage must not stop the rest of the boot sequence.
+	return 0
+}

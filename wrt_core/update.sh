@@ -83,6 +83,7 @@ stage_pre_install_source_fixes() {
     update_affinity_script
     update_ath11k_fw
     install_custom_cores
+    install -Dm755 "$BASE_PATH/patches/er1-p27.init" "$BUILD_DIR/files/etc/init.d/er1-p27"
     # fix_mkpkg_format_invalid
     change_cpuusage
     update_tcping
