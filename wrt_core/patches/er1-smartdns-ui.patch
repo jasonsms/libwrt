@@ -1,0 +1,22 @@
+--- a/Makefile
++++ b/Makefile
+@@ -101,15 +101,14 @@
+ 
+ define Build/Compile/smartdns-webui
+ 	which npm || (echo "npm not found, please install npm first" && exit 1)
+-	npm install --prefix $(PKG_BUILD_DIR)/smartdns-webui/
++	npm ci --no-audit --no-fund --prefix $(PKG_BUILD_DIR)/smartdns-webui/
+ 	npm run build --prefix $(PKG_BUILD_DIR)/smartdns-webui/
+ endef
+ 
+ define Build/Compile/smartdns-ui
+-	cargo install --force --locked bindgen-cli
+-	CARGO_BUILD_ARGS="$(if $(strip $(RUST_PKG_FEATURES)),--features "$(strip $(RUST_PKG_FEATURES))") --profile $(CARGO_PKG_PROFILE)"
+-	+$(CARGO_PKG_VARS) CARGO_BUILD_ARGS="$(CARGO_BUILD_ARGS)" CC="$(TARGET_CC)" \
+-	PATH="$$(PATH):$(CARGO_HOME)/bin" \
++	cargo install --root "$(CARGO_HOME)" --locked bindgen-cli --version 0.72.1
++	+$(CARGO_PKG_VARS) CC="$(TARGET_CC)" \
++	PATH="$(PATH):$(CARGO_HOME)/bin" \
+ 	AWS_LC_SYS_CFLAGS="-O0" \
+ 	make -C $(PKG_BUILD_DIR)/plugin/smartdns-ui
+ endef

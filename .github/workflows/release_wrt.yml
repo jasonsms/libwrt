@@ -70,7 +70,7 @@ jobs:
 
           ### 已内置的主要软件
           EOF
-          awk '/^(luci-app-|xray-core |sing-box |dnsmasq-full |mmc-utils |nginx-ssl )/ {print "- " $0}' *.manifest >> ../release_body.md
+          awk '/^(luci-app-|xray-core |sing-box |hysteria |geoview |smartdns(-ui)? |dnsmasq-full |mmc-utils |nginx-ssl )/ {print "- " $0}' *.manifest >> ../release_body.md
 
       - name: Publish this exact build
         env:

@@ -14,7 +14,7 @@ manifest=("$target"/*qualcommax-ipq60xx*.manifest)
 has_pkg() { awk -v p="$1" '$1==p { found=1 } END { exit !found }' "$manifest"; }
 for pkg in apk-openssl openwrt-keyring mmc-utils blkid kmod-fs-ext4 coreutils-timeout \
     luci-app-emmc-health luci-app-quickfile luci-app-vantage luci-app-package-manager \
-    nginx-mod-ubus luci-nginx xray-core sing-box v2ray-geoip v2ray-geosite \
+    nginx-mod-ubus luci-nginx xray-core sing-box hysteria geoview v2ray-geoip v2ray-geosite \
     kmod-qca-nss-drv kmod-qca-nss-ecm nss-firmware-ipq60xx dnsmasq-full \
     kmod-nft-tproxy kmod-nft-socket kmod-bonding ethtool kmod-tls openssl-util; do
     has_pkg "$pkg" || { echo "Missing package in image: $pkg" >&2; exit 1; }
@@ -52,11 +52,19 @@ while IFS= read -r -d '' pkg; do
         cp "$pkg" "$dest"
     fi
 done < "$tmp/apks"
+required_apks=(hysteria geoview)
 if [[ $fragments == *,after_install,* ]]; then
-    for name in luci-app-passwall smartdns luci-app-smartdns; do
-        files=("$repo/$name"-[0-9]*.apk)
-        [[ ${#files[@]} == 1 ]] || { echo "Missing or ambiguous $name APK" >&2; exit 1; }
+    for name in smartdns smartdns-ui luci-app-smartdns; do
+        has_pkg "$name" || { echo "Missing package in image: $name" >&2; exit 1; }
+        required_apks+=("$name")
     done
+    required_apks+=(luci-app-passwall)
+fi
+for name in "${required_apks[@]}"; do
+    files=("$repo/$name"-[0-9]*.apk)
+    [[ ${#files[@]} == 1 ]] || { echo "Missing or ambiguous $name APK" >&2; exit 1; }
+done
+if [[ $fragments == *,after_install,* ]]; then
 
     # Include the upstream A53 package unchanged. Use APK's repository filename.
     fn=fn-knock-2.6.5-r1.apk

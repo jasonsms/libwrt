@@ -5,10 +5,16 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 tar -xOf firmware/*-squashfs-sysupgrade.bin --wildcards 'sysupgrade-*/root' > "$tmp/root.img"
 root="$tmp/root"
+smartdns=()
+if grep -Fxq 'CONFIG_PACKAGE_luci-app-smartdns=y' firmware/er1.config; then
+    smartdns=(usr/sbin/smartdns usr/lib/smartdns_ui.so usr/share/smartdns/wwwroot/index.html
+        www/luci-static/resources/view/smartdns/smartdns.js)
+fi
 unsquashfs -no-progress -no-xattrs -d "$root" "$tmp/root.img" \
     etc/apk etc/rc.d etc/init.d etc/modules.d etc/modules-boot.d \
     etc/config/nginx etc/config/dropbear etc/uci-defaults \
-    usr/bin/apk usr/bin/xray usr/bin/sing-box usr/sbin/blkid sbin/mmc \
+    usr/bin/apk usr/bin/xray usr/bin/sing-box usr/bin/hysteria usr/bin/geoview usr/sbin/blkid sbin/mmc \
+    "${smartdns[@]}" \
     usr/libexec/emmc-health-install-mmc usr/share/v2ray usr/share/xray
 
 cmp wrt_core/patches/er1-p27.init "$root/etc/init.d/er1-p27"
@@ -17,9 +23,18 @@ cmp firmware/public-key.pem "$root/etc/apk/keys/public-key.pem"
 (
     cd "$root"
     for f in etc/rc.d/S15er1-p27 usr/bin/apk usr/bin/xray usr/bin/sing-box \
-        usr/sbin/blkid sbin/mmc usr/libexec/emmc-health-install-mmc; do
+        usr/bin/hysteria usr/bin/geoview usr/sbin/blkid sbin/mmc usr/libexec/emmc-health-install-mmc; do
         [[ -x "$f" ]] || { echo "Missing executable: $f" >&2; exit 1; }
     done
+    if (( ${#smartdns[@]} )); then
+        for f in "${smartdns[@]}"; do
+            [[ -s "$f" ]] || { echo "Missing SmartDNS payload: $f" >&2; exit 1; }
+        done
+        test -x usr/sbin/smartdns
+        view=www/luci-static/resources/view/smartdns/smartdns.js
+        node --check "$view"
+        grep -Fq "o.placeholder = 'https://';" "$view"
+    fi
     [[ -L etc/rc.d/S15er1-p27 && ! -L etc/rc.d/S96er1-p27 ]]
     [[ -L etc/modules-boot.d/30-fs-ext4 ]]
     grep -qw ext4 etc/modules.d/30-fs-ext4

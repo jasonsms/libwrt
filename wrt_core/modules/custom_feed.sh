@@ -4,7 +4,7 @@ install_custom_feed() {
     local name
     mkdir -p custom_feed
     fetch_extra pwpackages "$EXTRA/pwpackages"
-    for name in tcping chinadns-ng dns2socks ipt2socks microsocks; do
+    for name in tcping chinadns-ng dns2socks ipt2socks microsocks hysteria geoview; do
         test -f "$EXTRA/pwpackages/$name/Makefile"
         rm -rf "feeds/packages/net/$name"
         mv "$EXTRA/pwpackages/$name" custom_feed/
@@ -37,6 +37,9 @@ install_custom_feed() {
         rm -rf feeds/packages/net/smartdns feeds/luci/applications/luci-app-smartdns
         mv "$EXTRA/smartdns" feeds/packages/net/smartdns
         mv "$EXTRA/smartdnsluci" feeds/luci/applications/luci-app-smartdns
+        # jsmin truncates the 'https://' placeholder before the next 'match' field.
+        patch -d feeds/luci/applications/luci-app-smartdns -p1 --fuzz=0 < "$BASE_PATH/patches/er1-smartdns-luci.patch"
+        patch -d feeds/packages/net/smartdns -p1 --fuzz=0 < "$BASE_PATH/patches/er1-smartdns-ui.patch"
         install -Dm644 "$BASE_PATH/patches/100-smartdns-optimize.patch" \
             feeds/packages/net/smartdns/patches/100-smartdns-optimize.patch
     fi

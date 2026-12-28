@@ -416,9 +416,14 @@ awk '
 make defconfig
 for key in USE_APK SIGNED_PACKAGES PACKAGE_apk-openssl PACKAGE_openwrt-keyring \
     PACKAGE_blkid PACKAGE_mmc-utils PACKAGE_kmod-fs-ext4 PACKAGE_luci-nginx \
-    PACKAGE_xray-core PACKAGE_sing-box PACKAGE_v2ray-geoip PACKAGE_v2ray-geosite; do
+    PACKAGE_xray-core PACKAGE_sing-box PACKAGE_hysteria PACKAGE_geoview PACKAGE_v2ray-geoip PACKAGE_v2ray-geosite; do
     grep -Fxq "CONFIG_$key=y" .config || { echo "Missing CONFIG_$key after defconfig" >&2; exit 1; }
 done
+if [[ ",$(join_fragments "${EFFECTIVE_CONFIG_FRAGMENTS[@]}")," == *,after_install,* ]]; then
+    for pkg in smartdns smartdns-ui luci-app-smartdns; do
+        grep -Fxq "CONFIG_PACKAGE_$pkg=y" .config || { echo "Missing built-in $pkg" >&2; exit 1; }
+    done
+fi
 if grep -Eq '^CONFIG_PACKAGE_(opkg|uhttpd|kmod-ath11k|wpad-openssl)=y$' .config; then
     echo "Unexpected package in the ER1 configuration" >&2
     exit 1

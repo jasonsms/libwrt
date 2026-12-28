@@ -72,17 +72,24 @@ jobs:
 
       - name: Prepare Ubuntu
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          sudo rm -rf /opt/hostedtoolcache/{CodeQL,go,Java_*,Python,Ruby}
           docker system prune -af
           setup="$RUNNER_TEMP/init_build_environment.sh"
           curl -fsSL --retry 4 https://build-scripts.immortalwrt.org/init_build_environment.sh -o "$setup"
           echo "810dc0488043d31dea236c5dafcce3fafce4313f4b1486c7f282f07ba8b1b1bc  $setup" | sha256sum -c -
           sudo bash "$setup"
-          sudo apt-get -yqq install dos2unix libfuse-dev squashfs-tools unzip
+          sudo apt-get -yqq install dos2unix libfuse-dev squashfs-tools unzip clang libclang-dev
           sudo apt-get clean
           df -h /
           free -h
           nproc
+
+      - name: Set up Node for SmartDNS dashboard and LuCI syntax checks
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
 
       - name: Pre Clone
         run: ./wrt_core/pre_clone_action.sh "$MODEL"
@@ -110,7 +117,7 @@ jobs:
         if: failure()
         run: |
           df -h /
-          grep -E '^CONFIG_(USE_APK|PACKAGE_(apk-openssl|opkg|.*nss.*|kmod-bonding|kmod-tls|mmc-utils|xray-core|sing-box|.*smartdns|.*passwall))=' action_build/.config || true
+          grep -E '^CONFIG_(USE_APK|PACKAGE_(apk-openssl|opkg|.*nss.*|kmod-bonding|kmod-tls|mmc-utils|xray-core|sing-box|geoview|hysteria|.*smartdns.*|.*passwall))=' action_build/.config || true
           find action_build/bin action_build/staging_dir/packages -type f \
             \( -name packages.adb -o -name Packages -o -name 'kmod-bonding*' -o -name 'kmod-qca-nss-ecm*' \) -print || true
           for f in action_build/tmp/{apk,opkg}_install_list; do
