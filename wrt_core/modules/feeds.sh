@@ -19,7 +19,7 @@ install_feeds() {
     ./scripts/feeds update custom_feed
     ./scripts/feeds update -i
     ./scripts/feeds install -a -f
-    ./scripts/feeds install -f luci-theme-vantage luci-app-vantage
+    ./scripts/feeds install -f luci-theme-vantage luci-app-vantage luci-app-vantage-traffic
     local name
     for name in tcping chinadns-ng dns2socks ipt2socks microsocks hysteria geoview luci-app-emmc-health; do
         test -f "package/feeds/custom_feed/$name/Makefile"

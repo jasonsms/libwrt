@@ -416,6 +416,7 @@ awk '
 make defconfig
 for key in USE_APK SIGNED_PACKAGES PACKAGE_apk-openssl PACKAGE_openwrt-keyring \
     PACKAGE_blkid PACKAGE_mmc-utils PACKAGE_kmod-fs-ext4 PACKAGE_luci-nginx \
+    PACKAGE_luci-app-vantage-traffic PACKAGE_luci-i18n-vantage-traffic-zh-cn \
     PACKAGE_xray-core PACKAGE_sing-box PACKAGE_hysteria PACKAGE_geoview PACKAGE_v2ray-geoip PACKAGE_v2ray-geosite; do
     grep -Fxq "CONFIG_$key=y" .config || { echo "Missing CONFIG_$key after defconfig" >&2; exit 1; }
 done

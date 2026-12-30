@@ -14,6 +14,7 @@ manifest=("$target"/*qualcommax-ipq60xx*.manifest)
 has_pkg() { awk -v p="$1" '$1==p { found=1 } END { exit !found }' "$manifest"; }
 for pkg in apk-openssl openwrt-keyring mmc-utils blkid kmod-fs-ext4 coreutils-timeout \
     luci-app-emmc-health luci-app-quickfile luci-app-vantage luci-app-package-manager \
+    luci-app-vantage-traffic luci-i18n-vantage-traffic-zh-cn \
     nginx-mod-ubus luci-nginx xray-core sing-box hysteria geoview v2ray-geoip v2ray-geosite \
     kmod-qca-nss-drv kmod-qca-nss-ecm nss-firmware-ipq60xx dnsmasq-full \
     kmod-nft-tproxy kmod-nft-socket kmod-bonding ethtool kmod-tls openssl-util; do
@@ -52,7 +53,7 @@ while IFS= read -r -d '' pkg; do
         cp "$pkg" "$dest"
     fi
 done < "$tmp/apks"
-required_apks=(hysteria geoview)
+required_apks=(hysteria geoview luci-app-vantage-traffic luci-i18n-vantage-traffic-zh-cn)
 if [[ $fragments == *,after_install,* ]]; then
     for name in smartdns smartdns-ui luci-app-smartdns; do
         has_pkg "$name" || { echo "Missing package in image: $name" >&2; exit 1; }

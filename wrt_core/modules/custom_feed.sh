@@ -49,8 +49,8 @@ install_custom_feed() {
     rm -rf package/emortal/quickfile
     mv "$EXTRA/quickfile" package/emortal/quickfile
     fetch_extra vantage "$EXTRA/vantage"
-    rm -rf feeds/luci/themes/luci-theme-vantage feeds/luci/applications/luci-app-vantage
+    rm -rf feeds/luci/themes/luci-theme-vantage feeds/luci/applications/luci-app-vantage{,-traffic}
     mv "$EXTRA/vantage/luci-theme-vantage" feeds/luci/themes/
-    mv "$EXTRA/vantage/luci-app-vantage" feeds/luci/applications/
+    mv "$EXTRA/vantage/luci-app-vantage"{,-traffic} feeds/luci/applications/
     patch -d package/base-files/files -p1 --fuzz=0 < "$BASE_PATH/patches/er1-vantage.patch"
 }

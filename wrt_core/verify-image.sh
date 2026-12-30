@@ -14,6 +14,8 @@ unsquashfs -no-progress -no-xattrs -d "$root" "$tmp/root.img" \
     etc/apk etc/rc.d etc/init.d etc/modules.d etc/modules-boot.d \
     etc/config/nginx etc/config/dropbear etc/uci-defaults \
     etc/nginx/conf.d/er1-home-http.conf etc/nginx/uci.conf.template \
+    usr/libexec/rpcd/luci.vantage.traffic usr/share/rpcd/acl.d/luci-app-vantage-traffic.json \
+    usr/lib/lua/luci/i18n/vantage-traffic.zh-cn.lmo \
     usr/bin/apk usr/bin/xray usr/bin/sing-box usr/bin/hysteria usr/bin/geoview usr/sbin/blkid sbin/mmc \
     "${smartdns[@]}" \
     usr/libexec/emmc-health-install-mmc usr/share/v2ray usr/share/xray
@@ -25,6 +27,7 @@ cmp firmware/public-key.pem "$root/etc/apk/keys/public-key.pem"
 (
     cd "$root"
     for f in etc/rc.d/S15er1-p27 usr/bin/apk usr/bin/xray usr/bin/sing-box \
+        usr/libexec/rpcd/luci.vantage.traffic \
         usr/bin/hysteria usr/bin/geoview usr/sbin/blkid sbin/mmc usr/libexec/emmc-health-install-mmc; do
         [[ -x "$f" ]] || { echo "Missing executable: $f" >&2; exit 1; }
     done
@@ -40,7 +43,8 @@ cmp firmware/public-key.pem "$root/etc/apk/keys/public-key.pem"
     [[ -L etc/rc.d/S15er1-p27 && ! -L etc/rc.d/S96er1-p27 ]]
     [[ -L etc/modules-boot.d/30-fs-ext4 ]]
     grep -qw ext4 etc/modules.d/30-fs-ext4
-    for f in etc/apk/keys/{openwrt,immortalwrt}-25.12.pem usr/share/{xray,v2ray}/{geoip,geosite}.dat; do
+    for f in etc/apk/keys/{openwrt,immortalwrt}-25.12.pem usr/share/{xray,v2ray}/{geoip,geosite}.dat \
+        usr/share/rpcd/acl.d/luci-app-vantage-traffic.json usr/lib/lua/luci/i18n/vantage-traffic.zh-cn.lmo; do
         [[ -s "$f" ]] || { echo "Missing payload: $f" >&2; exit 1; }
     done
     grep -q 'DirectInterface.*lan' etc/config/dropbear
